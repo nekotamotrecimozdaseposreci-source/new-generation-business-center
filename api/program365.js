@@ -20,8 +20,9 @@ session=crypto.randomBytes(32).toString('hex');await redis('SET','ngbc365:sessio
 }else{session=String(b.session||'');if(!/^[a-f0-9]{64}$/.test(session))return res.status(401).json({error:'Prijavi se ponovo.'});id=await redis('GET','ngbc365:session:'+hash(session));if(!id)return res.status(401).json({error:'Prijavi se ponovo.'});const row=await redis('GET','ngbc365:user:'+id);if(!row)return res.status(401).end();u=JSON.parse(row);}
 const unlocked=Math.min(365,Math.max(1,ordinal(day())-ordinal(u.start)+1));const selected=Number(b.day)||unlocked;
 if(b.action==='complete'){if(!Number.isInteger(selected)||selected<1||selected>unlocked)return res.status(400).json({error:'Zadatak još nije otključan.'});await redis('SADD','ngbc365:done:'+id,String(selected));}
-if(b.action==='delete'){await redis('DEL','ngbc365:user:'+id,'ngbc365:done:'+id,'ngbc365:session:'+hash(session));return res.json({deleted:true})}
+if(b.action==='delete'){await redis('DEL','ngbc365:user:'+id,'ngbc365:done:'+id,'ngbc365:activity:'+id,'ngbc365:session:'+hash(session));return res.json({deleted:true})}
 if(b.action==='logout'){await redis('DEL','ngbc365:session:'+hash(session));return res.json({logout:true})}
+try{await redis('SET','ngbc365:activity:'+id,new Date().toISOString())}catch{}
 const done=(await redis('SMEMBERS','ngbc365:done:'+id)||[]).map(Number);return res.json({session,first:u.first,last:u.last,unlocked,done,day:Math.min(unlocked,Math.max(1,Math.floor(selected))),task:tasks[Math.min(unlocked,Math.max(1,Math.floor(selected)))-1]});
 }catch(e){return res.status(503).json({error:'Program trenutno nije dostupan. Pokušaj kasnije.'})}
 };
