@@ -11,7 +11,7 @@ const b=typeof req.body==='string'?JSON.parse(req.body):req.body;if(!b||JSON.str
 if(b.action==='delete'){if(typeof b.code!=='string'||!/^[a-f0-9]{64}$/.test(b.code))return res.status(400).json({error:'Neispravan kod.'});await redis('DEL','ngbc:shared:'+crypto.createHash('sha256').update(b.code).digest('hex'));return res.json({deleted:true})}
 if(b.consent!==true||b.website)return res.status(400).json({error:'Potrebna je saglasnost.'});
 let name=typeof b.name==='string'?b.name.trim():'',contact=typeof b.contact==='string'?b.contact.trim():'';
-if(b.simple===true&&b.kind==='ability'){
+if(b.simple===true&&['ability','life','metrics','progress'].includes(b.kind)){
 if(b.session){
 if(typeof b.session!=='string'||!/^[a-f0-9]{64}$/.test(b.session))return res.status(401).json({error:'Prijavite se ponovo na Moj NGBC.'});
 const uid=await redis('GET','ngbc365:session:'+crypto.createHash('sha256').update(b.session).digest('hex'));
