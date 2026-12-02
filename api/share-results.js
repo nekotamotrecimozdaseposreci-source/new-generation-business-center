@@ -24,9 +24,9 @@ if(!name||name.length>125||!contact||contact.length>160)return res.status(400).j
 const quizzes=['preduzetnistvo','liderstvo','komunikacija','emocije','samopouzdanje','disciplina','promene'];
 let data;const scores=(v,n,max)=>Array.isArray(v)&&v.length===n&&v.every(x=>Number.isInteger(x)&&x>=0&&x<=max);
 if(b.kind==='ability'&&quizzes.includes(b.quiz)&&scores(b.scores,8,4))data={quiz:b.quiz,scores:b.scores};
-else if(b.kind==='life'&&scores(b.scores,8,10))data={scores:b.scores};
+else if(b.kind==='life'&&(scores(b.scores,8,10)||scores(b.scores,9,10)))data={scores:b.scores};
 else if(b.kind==='progress'&&Number.isInteger(b.completed)&&b.completed>=0&&b.completed<=30)data={completed:b.completed};
-else if(b.kind==='metrics'&&Array.isArray(b.values)&&b.values.length===18&&b.values.every(r=>Array.isArray(r)&&r.length===2&&r.every(x=>typeof x==='string'&&x.length<=200)))data={values:b.values};
+else if(b.kind==='metrics'&&Array.isArray(b.values)&&[18,20].includes(b.values.length)&&b.values.every(r=>Array.isArray(r)&&r.length===2&&r.every(x=>typeof x==='string'&&x.length<=200)))data={values:b.values};
 else return res.status(400).json({error:'Neispravan rezultat.'});
 const ip=crypto.createHmac('sha256',token).update(String(req.headers['x-forwarded-for']||'unknown').split(',')[0]).digest('hex');
 for(const [k,max] of [['ngbc:share:ip:'+ip+':'+Math.floor(Date.now()/3600000),15],['ngbc:share:global:'+Math.floor(Date.now()/3600000),250]]){const n=await redis('EVAL',"local n=redis.call('INCR',KEYS[1]); if n==1 then redis.call('EXPIRE',KEYS[1],7200) end; return n",1,k);if(Number(n)>max)return res.status(429).json({error:'Previše zahteva. Pokušajte kasnije.'})}
