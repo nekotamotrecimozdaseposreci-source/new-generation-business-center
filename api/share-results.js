@@ -31,6 +31,8 @@ else return res.status(400).json({error:'Neispravan rezultat.'});
 const ip=crypto.createHmac('sha256',token).update(String(req.headers['x-forwarded-for']||'unknown').split(',')[0]).digest('hex');
 for(const [k,max] of [['ngbc:share:ip:'+ip+':'+Math.floor(Date.now()/3600000),15],['ngbc:share:global:'+Math.floor(Date.now()/3600000),250]]){const n=await redis('EVAL',"local n=redis.call('INCR',KEYS[1]); if n==1 then redis.call('EXPIRE',KEYS[1],7200) end; return n",1,k);if(Number(n)>max)return res.status(429).json({error:'Previše zahteva. Pokušajte kasnije.'})}
 const code=crypto.randomBytes(32).toString('hex'),id=crypto.createHash('sha256').update(code).digest('hex');await redis('SET','ngbc:shared:'+id,JSON.stringify({kind:b.kind,name,contact,data,created:new Date().toISOString(),consentVersion:b.simple===true?'share-v2':'share-v1'}),'EX',7776000);
-return res.json({saved:true,code});
+let notified=false;const mailKey=process.env.RESEND_API_KEY,from=process.env.NGBC_EMAIL_FROM;
+if(mailKey&&from){try{const labels={ability:'Kviz sposobnosti',life:'Mapa životnog zadovoljstva',progress:'Napredak u programu',metrics:'Moj život u brojkama'};const result=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+mailKey,'Content-Type':'application/json','Idempotency-Key':'ngbc-share/'+id},body:JSON.stringify({from,to:['newgeneration.business.centar@gmail.com'],subject:'NGBC – novi podeljeni rezultat',text:'Korisnik je dobrovoljno podelio rezultat: '+labels[b.kind]+'.\nOtvorite zaštićenu administraciju: https://new-generation-business-center.vercel.app/api/admin365\nLični podaci i odgovori nisu uključeni u ovo obaveštenje.'}),signal:AbortSignal.timeout(5000)});notified=result.ok}catch{}}
+return res.json({saved:true,code,notified});
 }catch{return res.status(503).json({error:'Deljenje nije potvrđeno. Pokušajte kasnije.'})}
 };
