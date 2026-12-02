@@ -9,7 +9,7 @@ if(req.headers.origin!=='https://'+host)return fail(403,'Neispravan izvor zahtev
 const key=process.env.RESEND_API_KEY,from=process.env.NGBC_EMAIL_FROM;
 const url=process.env.UPSTASH_REDIS_REST_URL||process.env.KV_REST_API_URL||process.env.STORAGE_REST_API_URL||process.env.STORAGE_REST_URL;
 const token=process.env.UPSTASH_REDIS_REST_TOKEN||process.env.KV_REST_API_TOKEN||process.env.STORAGE_REST_API_TOKEN||process.env.STORAGE_REST_TOKEN;
-if(!key||!from||!url||!token)return fail(503,'Automatsko slanje još nije aktivirano. Pošaljite zahtev ručno.');
+if(!url||!token)return fail(503,'Evidencija trenutno nije dostupna. Pošaljite zahtev ručno.');
 let b;try{b=typeof req.body==='string'?JSON.parse(req.body):req.body;if(!b||JSON.stringify(b).length>8000)throw Error()}catch{return fail(400,'Neispravan zahtev.')}
 const str=(k,max)=>typeof b[k]==='string'&&b[k].length<=max?b[k].trim():'';
 if(b.consent!==true||str('website',200))return fail(400,'Potrebna je saglasnost za slanje.');
@@ -26,9 +26,12 @@ const ip=String(req.headers['x-forwarded-for']||'unknown').split(',')[0].trim();
 const limits=[['ngbc:mentor:ip:'+hash+':'+Math.floor(Date.now()/3600000),8,7200],['ngbc:mentor:global:'+Math.floor(Date.now()/86400000),100,172800]];
 for(const [k,max,ttl] of limits){const n=Number(await redis('EVAL',"local n=redis.call('INCR',KEYS[1]); if n==1 then redis.call('EXPIRE',KEYS[1],ARGV[1]) end; return n",1,k,ttl));if(n>max)return fail(429,'Previše zahteva. Pokušajte kasnije ili pošaljite poruku ručno.')}
 const text=['NGBC – zahtev za besplatan mentorski razgovor','Datum: '+date,'Vreme: '+time+(weekend?' – '+preferred:''),'Ime i prezime: '+name,'Telefon: '+phone,'Željena promena: '+goal,...[['E-mail kandidata',email],['Radno vreme',hours],['Sopstveni posao',business],['Komunikacija',communication],['Cilj razgovora',notes]].filter(x=>x[1]).map(x=>x[0]+': '+x[1]),'Kandidat je potvrdio saglasnost za slanje podataka mentoru. Termin još nije potvrđen.'].join('\n');
+const code=crypto.createHmac('sha256',token).update('mentor-delete:'+id).digest('hex'),recordKey='ngbc:shared:'+crypto.createHash('sha256').update(code).digest('hex');
+const data={'Datum':date,'Vreme':time+(weekend?' – '+preferred:''),'Telefon':phone,'E-mail':email,'Željena promena':goal,'Radno vreme':hours,'Sopstveni posao':business,'Komunikacija':communication,'Cilj razgovora':notes,'Status':'Zahtev primljen – termin nije potvrđen'};
+await redis('SET',recordKey,JSON.stringify({kind:'mentor',name,contact:phone,data,created:new Date().toISOString(),consentVersion:'mentor-v2'}),'EX',7776000,'NX');
+if(!key||!from)return res.json({saved:true,sent:false,code});
 const body={from,to:['newgeneration.business.centar@gmail.com'],subject:'NGBC – novi zahtev za besplatan mentorski razgovor',text,...(email?{reply_to:email}:{})};
-const r=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json','Idempotency-Key':'ngbc-mentor/'+id},body:JSON.stringify(body),signal:AbortSignal.timeout(8000)});
-if(!r.ok)return fail(502,'Automatsko slanje nije potvrđeno. Pokušajte ponovo ili pošaljite zahtev ručno.');
-return res.status(200).json({sent:true});
+let r;try{r=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json','Idempotency-Key':'ngbc-mentor/'+id},body:JSON.stringify(body),signal:AbortSignal.timeout(8000)});}catch{return res.json({saved:true,sent:false,code})}
+return res.json({saved:true,sent:r.ok,code});
 }catch{return fail(503,'Automatsko slanje nije potvrđeno. Pokušajte ponovo ili pošaljite zahtev ručno.')}
 };
