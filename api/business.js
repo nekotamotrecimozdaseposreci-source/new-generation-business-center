@@ -28,9 +28,9 @@ if(b.consent!==true)return fail(400,'Potrebna je saglasnost za čuvanje i pregle
 if(!await limit('submit:'+ip,12,900))return fail(429,'Previše pokušaja. Pokušaj kasnije.');
 const a=b.answers;if(!a||typeof a!=='object'||Array.isArray(a))return fail(400,'Nedostaju odgovori.');
 const answers={};for(const q of S.questions(a)){const v=a[q.id];if(!Array.isArray(v)||!v.length||new Set(v).size!==v.length||v.some(i=>!Number.isInteger(i)||i<0||i>=q.options.length)||(q.limit&&v.length>q.limit)||(v.some(i=>q.exclusive.includes(i))&&v.length>1))return fail(400,'Proveri odgovor: '+q.id);answers[q.id]=v}
-const profile=S.profile(answers);if(profile.declined)return fail(400,'Anketa je završena bez slanja podataka.');
+const profile=S.profile(answers);
 const id=crypto.randomUUID(),now=Date.now(),u=await user(b.session);
-const row={id,created:now,route:profile.route,profile,answers:S.questions(answers).map(q=>({id:q.id,question:q.title,selected:answers[q.id].map(i=>q.options[i])})),name:clean(b.name,120),contact:clean(b.contact,120),consent:true,status:'Novo',uid:u?.uid||null};
+const row={id,created:now,route:profile.route,profile,answers:S.questions(answers).map(q=>({id:q.id,question:q.title,selected:answers[q.id].map(i=>q.options[i])})),name:clean(b.name,120),contact:clean(b.contact,120),consent:true,status:profile.declined?'Ne želi kontakt':'Novo',uid:u?.uid||null};
 await redis('SET',K+'surveys:'+id,JSON.stringify(row),'EX',7776000);await redis('ZADD',K+'surveys',now,id);await redis('ZREMRANGEBYSCORE',K+'surveys','-inf',now-7776000000);return res.json({id,saved:true});
 }
 if(['academy','requestAccess','complete'].includes(b.action)){
