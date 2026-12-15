@@ -12,7 +12,7 @@
 3. Administracija koristi postojeću promenjenu NGBC lozinku iz Redis-a ili NGBC365_ADMIN_PASSWORD iz zaštićenog okruženja. Nema javne podrazumevane lozinke.
 4. U Admin → Podešavanja dodati stvarni Oriflame pozivni link, javni video dobrodošlice, kontakt i tačne važeće uslove saradnje/troškove i pristupa edukacijama.
 5. Proveriti postojeću registraciju Moj NGBC, prijavu, slanje ankete uz saglasnost, čitanje odgovora, izvoz CSV-a, odobrenje pristupa i dodavanje Zoom snimka. Testirati da korisnik bez odobrenja ne može dobiti privatne linkove i šifre ni direktnim API zahtevom.
-6. Pre prikupljanja podataka potvrditi tekst obaveštenja o privatnosti, kontakt za brisanje podataka, rok čuvanja i odgovornost administratora. Anketa se može završiti bez slanja; sačuvani odgovori ističu nakon 90 dana, prikaz uključuje do 500 najnovijih zapisa. Na odobrene naloge i edukacije primenjuje se poseban režim čuvanja.
+6. Pre prikupljanja podataka potvrditi tekst obaveštenja o privatnosti, kontakt za brisanje podataka, rok čuvanja i odgovornost administratora. Učesnik može prekinuti popunjavanje, ali za završetak i prikaz rezultata neophodno je uspešno slanje odgovora uz saglasnost; sačuvani odgovori ističu nakon 90 dana, prikaz uključuje do 500 najnovijih zapisa. Na odobrene naloge i edukacije primenjuje se poseban režim čuvanja.
 7. Tek posle uspešne provere i odobrenja objaviti na glavnom sajtu.
 
 ## Uređivanje edukacija
@@ -22,6 +22,6 @@ Admin → Edukacije → Dodaj edukaciju. Uneti kategoriju, naslov, HTTPS link sn
 ## Poznate granice prve verzije
 - Ručna potvrda Oriflame registracije; nema integracije sa Oriflame bazom.
 - U ovoj verziji izmene anketnih pitanja zahtevaju promenu datoteke ngbc-business-questions.js; unos edukacija i pozivnog linka ne zahteva kod.
-- Nema automatskog praćenja odustajanja, slanja poruka ili povezivanja anonimne prethodne ankete sa kasnije kreiranim nalogom. Odgovori se mogu poslati uz saglasnost pre ili posle prijave, a ne automatski. Kontakt je opcioni.
+- Nema automatskog praćenja odustajanja, slanja poruka ili povezivanja anonimne prethodne ankete sa kasnije kreiranim nalogom. Odgovori se šalju uz saglasnost na završnom koraku, pre prikaza rezultata; prijava nije neophodna. Kontakt je opcioni.
 - Planovi i zarada su ciljevi, ne garantovani rezultati. Za komercijalne uslove potreban je aktuelan zvanični opis.
 - Sintaksa tri nove datoteke i sedam primera grananja provereni su bez stvarne baze; test u pregledaču i integracioni testovi nisu izvršeni.
