@@ -41,8 +41,12 @@ const a=b.answers;if(!a||typeof a!=='object'||Array.isArray(a))return fail(400,'
 const answers={};for(const q of S.questions(a)){const v=a[q.id];if(!Array.isArray(v)||!v.length||new Set(v).size!==v.length||v.some(i=>!Number.isInteger(i)||i<0||i>=q.options.length)||(q.limit&&v.length>q.limit)||(v.some(i=>q.exclusive.includes(i))&&v.length>1))return fail(400,'Proveri odgovor: '+q.id);answers[q.id]=v}
 const profile=S.profile(answers);
 const id=crypto.randomUUID(),now=Date.now(),u=await user(b.session);
-const phone=clean(b.phone,40),email=clean(b.email,120);if(phone&&(!/^[+0-9 ()-]+$/.test(phone)||phone.replace(/\D/g,'').length<6||phone.replace(/\D/g,'').length>16))return fail(400,'Proveri broj telefona.');if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return fail(400,'Proveri mejl adresu.');
-const row={id,created:now,route:profile.route,profile,answers:S.questions(answers).map(q=>({id:q.id,question:q.title,selected:answers[q.id].map(i=>q.options[i])})),name:clean(b.name,120),contact:clean(b.contact,120)||phone||email,phone,email,trackConsent:b.trackConsent===true,consent:true,status:profile.declined?'Ne želi kontakt':'Novo',uid:u?.uid||null};
+const contactIntent=b.contactIntent===undefined?'':clean(b.contactIntent,20);
+if(b.contactIntent!==undefined&&!['yes','info','alone','no'].includes(contactIntent))return fail(400,'Izaberi da li želiš kontakt.');
+const wantsContact=['yes','info'].includes(contactIntent),contactMethod=clean(b.contactMethod,20);
+if(wantsContact&&(b.contactConsent!==true||!clean(b.phone,40)||!['viber','call','whatsapp'].includes(contactMethod)))return fail(400,'Za kontakt su potrebni broj telefona, način kontakta i saglasnost.');
+const phone=contactIntent&&!wantsContact?'':clean(b.phone,40),email=contactIntent?'':clean(b.email,120);if(phone&&(!/^[+0-9 ()-]+$/.test(phone)||phone.replace(/\D/g,'').length<6||phone.replace(/\D/g,'').length>16))return fail(400,'Proveri broj telefona.');if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return fail(400,'Proveri mejl adresu.');
+const row={id,created:now,route:profile.route,profile,answers:S.questions(answers).map(q=>({id:q.id,question:q.title,selected:answers[q.id].map(i=>q.options[i])})),name:contactIntent&&!wantsContact?'':clean(b.name,120),contact:contactIntent?phone:(clean(b.contact,120)||phone||email),phone,email,contactIntent,contactMethod:wantsContact?contactMethod:'',contactConsent:wantsContact&&b.contactConsent===true,trackConsent:b.trackConsent===true,consent:true,status:contactIntent?(wantsContact?'Novo':'Ne želi kontakt'):(profile.declined?'Ne želi kontakt':'Novo'),uid:contactIntent?null:(u?.uid||null)};
 await redis('SET',K+'surveys:'+id,JSON.stringify(row),'EX',7776000);await redis('ZADD',K+'surveys',now,id);await redis('ZREMRANGEBYSCORE',K+'surveys','-inf',now-7776000000);return res.json({id,saved:true});
 }
 if(['academy','requestAccess','complete'].includes(b.action)){
