@@ -74,7 +74,7 @@ return {items,actions:[...new Set(actions)].slice(0,5)};
 }
 async function mentorSummary(id,{shared=false,profile=null,entries=null,life=null}={}){
 if(entries===null){const keys=Array.from({length:7},(_,i)=>K+'day:'+id+':'+shift(today,i-6));entries=(await redis('MGET',...keys)||[]).filter(Boolean).map(JSON.parse)}
-let network=await read(K+'network:'+id);if(shared&&network?.mentorShare!==true)network=null;
+let network=await read(K+'network:'+id);if(shared){const graph=await read(K+'mentorGraph:v1')||{},row=graph[id];const consent=row?.consentVersion===2?row.share===true:network?.mentorShare===true&&row?.share!==false;if(!consent)network=null}
 if(life===null)life=await read(K+'life:'+id)||[];
 const summary={date:today,activity:activitySummary(entries),catalog:catalogSummary(network),life:life.filter(g=>!shared||g.currency).map(g=>financeSummary(g,shared)),growth:network?.growth?{target:network.growth.target,cycles:network.growth.cycles,active:network.growth.active}:null,followups:shared?0:(network?.contacts||[]).filter(c=>c.next&&c.next<=today&&c.stage!=='closed').length,hasBusinessGoals:!!profile&&Object.values(profile.goals||{}).some(Boolean)};
 return {...summary,...advice(summary)};
