@@ -1,0 +1,65 @@
+const crypto=require('node:crypto');
+
+const sha=x=>crypto.createHash('sha256').update(x).digest('hex');
+const K='ngbc:planner:v1:';
+const clean=(x,n)=>typeof x==='string'?x.trim().slice(0,n):'';
+function safeUrl(x){if(!x)return '';try{const u=new URL(x);return u.protocol==='https:'&&!u.username&&!u.password?u.href:''}catch{return ''}}
+module.exports=async(req,res)=>{
+res.setHeader('Cache-Control','no-store, private');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('X-Robots-Tag','noindex, nofollow');
+const fail=(code,error)=>res.status(code).json({error});
+if(req.method!=='POST')return fail(405,'Metod nije podržan.');
+if(req.method==='POST'&&(req.headers.origin!=='https://'+req.headers.host||!String(req.headers['content-type']||'').startsWith('application/json')))return fail(403,'Neispravan zahtev.');
+res.setHeader('Referrer-Policy','no-referrer');
+const url=process.env.UPSTASH_REDIS_REST_URL||process.env.KV_REST_API_URL||process.env.STORAGE_REST_API_URL||process.env.STORAGE_REST_URL,token=process.env.UPSTASH_REDIS_REST_TOKEN||process.env.KV_REST_API_TOKEN||process.env.STORAGE_REST_API_TOKEN||process.env.STORAGE_REST_TOKEN;
+if(!url||!token)return fail(503,'Skladište podataka nije podešeno.');
+async function redis(...args){const r=await fetch(url,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(args),signal:AbortSignal.timeout(7000)});const j=await r.json();if(!r.ok||j.error)throw Error('storage');return j.result}
+const read=async k=>JSON.parse(await redis('GET',k)||'null');
+const write=(k,v)=>redis('SET',k,JSON.stringify(v));
+const ip=sha(String(req.headers['x-forwarded-for']||'unknown').split(',')[0]);
+async function limit(name,max,sec){const k=K+'rate:'+name+':'+Math.floor(Date.now()/(sec*1000));const n=await redis('INCR',k);if(n===1)await redis('EXPIRE',k,sec*2);return n<=max}
+async function user(session){if(typeof session!=='string'||!/^[a-f0-9]{64}$/.test(session))return null;const uid=await redis('GET','ngbc365:session:'+sha(session));if(!uid||!/^[a-f0-9]{64}$/.test(uid))return null;const u=await read('ngbc365:user:'+uid);return u&&u.salt?{uid,identity:sha(u.salt),first:clean(u.first,100),last:clean(u.last,100),phone:clean(u.phone,40)}:null}
+async function admin(password){if(typeof password!=='string'||password.length>256)return false;const stored=await read('ngbc365:admin-password-v2');if(stored){const actual=crypto.scryptSync(crypto.createHmac('sha256',token).update(password).digest(),stored.salt,32);const expected=Buffer.from(stored.hash,'hex');return expected.length===32&&crypto.timingSafeEqual(actual,expected)}const configured=process.env.NGBC365_ADMIN_PASSWORD;if(!configured)return false;return crypto.timingSafeEqual(Buffer.from(sha(password),'hex'),Buffer.from(sha(configured),'hex'))}
+
+try{
+const b=typeof req.body==='string'?JSON.parse(req.body):req.body;
+if(!b||JSON.stringify(b).length>30000)return fail(400,'Neispravan zahtev.');
+const fields=['contacts','calls','newContacts','talks','booked','meetings','accepted','declined','registrations','orders6000','bp','sales'];
+const periods=['week','month','year','threeYears'];
+const campaign=async()=>await read(K+'campaign')||{name:'Tenerife 2027',target:33,deadline:'2027-01-31',condition:'Kvalifikovani regruti prema pravilima kompanije'};
+const dateOk=x=>typeof x==='string'&&/^20[0-9]{2}-[0-9]{2}-[0-9]{2}$/.test(x)&&!isNaN(Date.parse(x))&&new Date(x).toISOString().slice(0,10)===x;
+if(b.action.startsWith('admin')){
+if(!await limit('admin:'+ip,30,60)||!await admin(b.password))return fail(401,'Prijava nije uspela.');
+if(b.action==='adminCampaign'){
+if(!dateOk(b.deadline)||!Number.isInteger(b.target)||b.target<1||b.target>100000||!clean(b.name,120))return fail(400,'Proveri cilj.');
+await write(K+'campaign',{name:clean(b.name,120),target:b.target,deadline:b.deadline,condition:clean(b.condition,1000)});return res.json({ok:true});
+}
+if(b.action==='adminList'){
+const ids=await redis('ZRANGE',K+'members',0,499)||[];const members=[];
+for(let i=0;i<ids.length;i+=50){const rows=await redis('MGET',...ids.slice(i,i+50).map(id=>K+'profile:'+id));for(const row of rows||[])if(row){const p=JSON.parse(row);members.push(p)}}
+return res.json({members,campaign:await campaign()});
+}
+if(b.action==='adminDetail'&&/^[a-f0-9]{64}$/.test(b.id)){const p=await read(K+'profile:'+b.id);if(!p)return fail(404,'Nema naloga.');const dates=await redis('ZRANGE',K+'dates:'+b.id,0,1095)||[];const entries=[];for(let i=0;i<dates.length;i+=50){const rows=await redis('MGET',...dates.slice(i,i+50).map(d=>K+'day:'+b.id+':'+d));entries.push(...rows.filter(Boolean).map(JSON.parse))}return res.json({profile:p,entries});}
+return fail(400,'Nepoznata akcija.');
+}
+const u=await user(b.session);if(!u)return fail(401,'Prijavi se na Moj NGBC.');
+const id=sha(u.uid+':'+u.identity),pk=K+'profile:'+id;
+if(!await limit('member:'+id,120,60))return fail(429,'Pokušaj kasnije.');
+let p=await read(pk);
+if(b.action==='load')return res.json({profile:p||null,campaign:await campaign(),name:u.first+' '+u.last});
+if(b.action==='goals'){
+if(b.consent!==true)return fail(400,'Potrebna je saglasnost za poslovni pregled administratora.');
+const goals={};for(const k of periods)goals[k]=clean(b.goals?.[k],3000);
+p={id,name:u.first+' '+u.last,goals,updated:Date.now()};await write(pk,p);await redis('ZADD',K+'members',Date.now(),id);return res.json({profile:p});
+}
+if(!p)return fail(400,'Prvo sačuvaj ciljeve i saglasnost.');
+if(b.action==='day'||b.action==='saveDay'){
+if(!dateOk(b.date))return fail(400,'Neispravan datum.');
+const k=K+'day:'+id+':'+b.date;
+if(b.action==='day')return res.json({entry:await read(k)});
+const entry={date:b.date};for(const f of fields){const n=b.entry?.[f]??0;if(!Number.isInteger(n)||n<0||n>100000000)return fail(400,'Neispravan broj.');entry[f]=n}
+entry.note=clean(b.entry?.note,2000);await write(k,entry);await redis('ZADD',K+'dates:'+id,Date.parse(b.date),b.date);return res.json({entry});
+}
+if(b.action==='summary'){const dates=await redis('ZRANGE',K+'dates:'+id,0,1095)||[];const entries=[];for(let i=0;i<dates.length;i+=50){const rows=await redis('MGET',...dates.slice(i,i+50).map(d=>K+'day:'+id+':'+d));entries.push(...rows.filter(Boolean).map(JSON.parse))}return res.json({entries});}
+return fail(400,'Nepoznata akcija.');
+}catch(e){return fail(503,'Servis trenutno nije dostupan.')}
+};
