@@ -73,7 +73,7 @@ const validId=x=>typeof x==='string'&&/^[a-zA-Z0-9-]{8,80}$/.test(x),bp=x=>typeo
 const catalogs=[],seen=new Set();
 for(const c of d.catalogs){
 if(!c||!validId(c.id)||seen.has(c.id)||!clean(c.name,80)||!dateOk(c.start)||!Array.isArray(c.goals)||c.goals.length!==3||!c.goals.every(bp)||!bp(c.target)||!Array.isArray(c.nodes)||c.nodes.length<1||c.nodes.length>250)return fail(400,'Proveri katalog, ciljeve ili mrežu (najviše 250 osoba po katalogu).');
-seen.add(c.id);const nodes=[],ids=new Set();
+if(Math.abs(c.goals.reduce((a,b)=>a+b,0)-c.target)>.011)return fail(400,'Zbir nedeljnih ciljeva mora biti jednak cilju kataloga.');if(catalogs.some(x=>Math.abs(Date.parse(x.start)-Date.parse(c.start))<20*86400000))return fail(400,'Datumi kataloga se preklapaju.');seen.add(c.id);const nodes=[],ids=new Set();
 for(const n of c.nodes){if(!n||(n.id!=='root'&&!validId(n.id))||ids.has(n.id)||!clean(n.name,80)||!Array.isArray(n.bp)||n.bp.length!==3||!n.bp.every(bp)||!['active','inactive'].includes(n.status)||!(n.parent===null||n.parent==='root'||validId(n.parent)))return fail(400,'Proveri članove mreže.');ids.add(n.id);nodes.push({id:n.id,parent:n.parent,name:n.id==='root'?u.first+' '+u.last:clean(n.name,80),bp:n.bp,status:n.id==='root'?'active':n.status})}
 const map=new Map(nodes.map(n=>[n.id,n]));if(map.get('root')?.parent!==null)return fail(400,'Mreža mora imati jedan vrh.');
 for(const n of nodes){if(n.id==='root')continue;let x=n,visited=new Set();while(x&&x.id!=='root'){if(visited.has(x.id)||!x.parent)return fail(400,'Nije dozvoljena kružna struktura.');visited.add(x.id);x=map.get(x.parent)}if(!x)return fail(400,'Nedostaje nadređeni član.')}
