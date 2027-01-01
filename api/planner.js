@@ -101,7 +101,7 @@ const u=await user(b.session);if(!u)return fail(401,'Prijavi se na Moj NGBC.');
 const id=sha(u.uid+':'+u.identity),pk=K+'profile:'+id;
 if(!await limit('member:'+id,120,60))return fail(429,'Pokušaj kasnije.');
 let p=await read(pk);
-if(['teamHome','teamJoin','teamWithdraw','teamDetail','teamProfile','teamPhotos'].includes(b.action))return await require('../lib/mentor-hierarchy')({b,res,fail,redis,read,user,admin,limit,ip,id,u});
+if(['teamHome','teamJoin','teamWithdraw','teamDetail','teamProfile','teamPhotos','teamDecide'].includes(b.action))return await require('../lib/mentor-hierarchy')({b,res,fail,redis,read,user,admin,limit,ip,id,u});
 if(b.action==='load')return res.json({profile:p||null,campaign:await campaign(),name:u.first+' '+u.last});
 if(b.action==='goals'){
 if(b.consent!==true)return fail(400,'Potrebna je saglasnost za poslovni pregled administratora.');
