@@ -22,7 +22,7 @@ async function admin(password){if(typeof password!=='string'||password.length>25
 
 try{
 const b=typeof req.body==='string'?JSON.parse(req.body):req.body;
-if(!b||JSON.stringify(b).length>30000)return fail(400,'Neispravan zahtev.');
+if(!b||JSON.stringify(b).length>180000)return fail(400,'Neispravan zahtev.');
 const fields=['contacts','calls','newContacts','talks','booked','meetings','accepted','declined','registrations','orders6000','bp','sales'];
 const periods=['week','month','year','threeYears'];
 const campaign=async()=>await read(K+'campaign')||{name:'Tenerife 2027',target:33,deadline:'2027-01-31',condition:'Kvalifikovani regruti prema pravilima kompanije'};
@@ -56,7 +56,7 @@ if(b.action==='lifeSave'){
 if(!Array.isArray(b.goals)||b.goals.length>20)return fail(400,'Najviše 20 ličnih ciljeva.');
 const validAmount=x=>typeof x==='number'&&Number.isFinite(x)&&x>=0&&x<=100000000&&Math.abs(x*100-Math.round(x*100))<0.00001;
 const goals=[];const ids=new Set();
-for(const g of b.goals){if(!g||typeof g.id!=='string'||!/^[a-zA-Z0-9-]{8,80}$/.test(g.id)||ids.has(g.id)||!clean(g.title,120)||!['RSD','EUR'].includes(g.currency)||!validAmount(g.cost)||!validAmount(g.saved)||!validAmount(g.netPerSale)||typeof g.share!=='number'||!Number.isInteger(g.share)||g.share<0||g.share>100||g.deadline&&!dateOk(g.deadline))return fail(400,'Proveri podatke o životnom cilju.');ids.add(g.id);goals.push({id:g.id,title:clean(g.title,120),category:clean(g.category,60),why:clean(g.why,500),deadline:g.deadline||'',currency:g.currency,cost:g.cost,saved:g.saved,netPerSale:g.netPerSale,share:g.share,source:clean(g.source,80),steps:clean(g.steps,1200),businessStep:clean(g.businessStep,200)});}
+for(const g of b.goals){if(!g||typeof g.id!=='string'||!/^[a-zA-Z0-9-]{8,80}$/.test(g.id)||ids.has(g.id)||!clean(g.title,120)||!['RSD','EUR'].includes(g.currency)||!validAmount(g.cost)||!validAmount(g.saved)||!validAmount(g.netPerSale)||typeof g.share!=='number'||!Number.isInteger(g.share)||g.share<0||g.share>100||g.deadline&&!dateOk(g.deadline))return fail(400,'Proveri podatke o životnom cilju.');ids.add(g.id);goals.push({id:g.id,title:clean(g.title,120),category:clean(g.category,60),why:clean(g.why,500),deadline:g.deadline||'',currency:g.currency,cost:g.cost,saved:g.saved,netPerSale:g.netPerSale,share:g.share,source:clean(g.source,80),steps:clean(g.steps,1200),businessStep:clean(g.businessStep,200),monthly:validAmount(g.monthly)?g.monthly:0,deposits:Array.isArray(g.deposits)?g.deposits.slice(0,240).filter(d=>d&&dateOk(d.date)&&validAmount(d.amount)&&d.amount>0).map(d=>({date:d.date,amount:d.amount,note:clean(d.note,100)})):[]});}
 await write(K+'life:'+id,goals);return res.json({goals});
 }
 if(!p)return fail(400,'Prvo sačuvaj ciljeve i saglasnost.');
