@@ -57,8 +57,9 @@ if(!dateOk(b.date))return fail(400,'Neispravan datum.');
 const k=K+'day:'+id+':'+b.date;
 if(b.action==='day')return res.json({entry:await read(k)});
 const entry={date:b.date};for(const f of fields){const n=b.entry?.[f]??0;if(!Number.isInteger(n)||n<0||n>100000000)return fail(400,'Neispravan broj.');entry[f]=n}
-entry.note=clean(b.entry?.note,2000);await write(k,entry);await redis('ZADD',K+'dates:'+id,Date.parse(b.date),b.date);return res.json({entry});
+entry.note=clean(b.entry?.note,2000);if(b.entry?.tasks!==undefined){if(!Array.isArray(b.entry.tasks)||b.entry.tasks.length>30)return fail(400,'Najviše 30 obaveza dnevno.');entry.tasks=b.entry.tasks.map(t=>({text:clean(t?.text,200),time:/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/.test(t?.time||'')?t.time:'',done:t?.done===true})).filter(t=>t.text)}else{entry.tasks=(await read(k))?.tasks||[]}entry.updated=Date.now();await write(k,entry);await redis('ZADD',K+'dates:'+id,Date.parse(b.date),b.date);return res.json({entry});
 }
+if(b.action==='month'){if(typeof b.month!=='string'||!/^20[0-9]{2}-(0[1-9]|1[0-2])$/.test(b.month))return fail(400,'Neispravan mesec.');const start=Date.parse(b.month+'-01'),end=Date.UTC(Number(b.month.slice(0,4)),Number(b.month.slice(5,7)),1)-1;const dates=await redis('ZRANGEBYSCORE',K+'dates:'+id,start,end)||[];const rows=dates.length?await redis('MGET',...dates.map(d=>K+'day:'+id+':'+d)):[];return res.json({entries:rows.filter(Boolean).map(JSON.parse)})}
 if(b.action==='summary'){const dates=await redis('ZRANGE',K+'dates:'+id,0,1095)||[];const entries=[];for(let i=0;i<dates.length;i+=50){const rows=await redis('MGET',...dates.slice(i,i+50).map(d=>K+'day:'+id+':'+d));entries.push(...rows.filter(Boolean).map(JSON.parse))}return res.json({entries});}
 return fail(400,'Nepoznata akcija.');
 }catch(e){return fail(503,'Servis trenutno nije dostupan.')}
