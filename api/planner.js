@@ -36,10 +36,10 @@ const sum=(a)=>a.reduce((x,y)=>x+(Number(y)||0),0);
 const rnd=n=>Math.round(n*100)/100;
 function catalogSummary(network){
 const catalogs=(network?.catalogs||[]).slice().sort((a,b)=>a.start.localeCompare(b.start));
-const active=catalogs.find(c=>c.start<=today&&shift(c.start,19)>=today);
+const active=catalogs.find(c=>c.start<=today&&(c.end||shift(c.start,19))>=today);
 const c=active||catalogs.filter(c=>c.start<=today).at(-1);
 if(!c)return null;
-const nodes=c.nodes||[],weeks=[0,1,2].map(i=>rnd(sum(nodes.map(n=>n.bp[i])))),total=rnd(sum(weeks)),left=rnd(Math.max(0,c.target-total)),end=shift(c.start,19),remaining=active?Math.max(0,Math.round((Date.parse(end)-todayMs)/dayMs)+1):0;
+const nodes=c.nodes||[],weeks=c.goals.map((_,i)=>rnd(sum(nodes.map(n=>n.bp[i])))),total=rnd(sum(weeks)),left=rnd(Math.max(0,c.target-total)),end=c.end||shift(c.start,19),remaining=active?Math.max(0,Math.round((Date.parse(end)-todayMs)/dayMs)+1):0;
 const own=rnd(sum(nodes.find(n=>n.id==='root')?.bp||[]));
 return {start:c.start,end,current:!!active,target:c.target,total,own,left,remaining,neededPerDay:remaining&&c.target?rnd(left/remaining):null,weeks,weekGoals:c.goals,team:Math.max(0,nodes.length-1),activeTeam:nodes.filter(n=>n.id!=='root'&&n.status==='active').length,direct:nodes.filter(n=>n.parent==='root').length};
 }
@@ -60,7 +60,7 @@ return {from:shift(today,-6),to:today,days:last.length,totals,tasks,done};
 }
 function advice(summary){
 const items=[],actions=[];const c=summary.catalog,a=summary.activity;
-if(!c){items.push('Nema unetog kataloga za današnji ili raniji period.');actions.push('Otvori katalog, upiši BP cilj i raspodeli ga na 7 + 7 + 6 dana.')}
+if(!c){items.push('Nema unetog kataloga za današnji ili raniji period.');actions.push('Otvori katalog sa tačnim datumima, upiši BP cilj i raspodeli ga po nedeljama.')}
 else if(!c.current){items.push('Poslednji uneti katalog je završen. Ostvareno '+c.total+' BP od cilja '+c.target+'.');actions.push('Otvori novi katalog i prenesi strukturu bez prethodnih BP.')}
 else if(!c.target){items.push('Trenutni katalog nema BP cilj.');actions.push('Postavi realan cilj kataloga i nedeljne ciljeve.')}
 else{items.push('Katalog: '+c.total+' / '+c.target+' BP. Nedostaje '+c.left+' BP, preostalo '+c.remaining+' dana (uključujući danas).');if(c.left>0)actions.push('Planiraj oko '+c.neededPerDay+' BP dnevno u preostalim danima na osnovu stvarnih kupovina; proveri doprinos aktivnih grana.');else actions.push('BP cilj evidencije je dostignut. Proveri i ostale zvanične uslove kvalifikacije.')}
@@ -140,12 +140,13 @@ const d=b.data;if(!d||!Array.isArray(d.catalogs)||d.catalogs.length>24||!Array.i
 const validId=x=>typeof x==='string'&&/^[a-zA-Z0-9-]{8,80}$/.test(x),bp=x=>typeof x==='number'&&Number.isFinite(x)&&x>=0&&x<=10000000&&Math.abs(x*100-Math.round(x*100))<.00001;
 const catalogs=[],seen=new Set();
 for(const c of d.catalogs){
-if(!c||!validId(c.id)||seen.has(c.id)||!clean(c.name,80)||!dateOk(c.start)||!Array.isArray(c.goals)||c.goals.length!==3||!c.goals.every(bp)||!bp(c.target)||!Array.isArray(c.nodes)||c.nodes.length<1||c.nodes.length>250)return fail(400,'Proveri katalog, ciljeve ili mrežu (najviše 250 osoba po katalogu).');
-if(Math.abs(c.goals.reduce((a,b)=>a+b,0)-c.target)>.011)return fail(400,'Zbir nedeljnih ciljeva mora biti jednak cilju kataloga.');if(catalogs.some(x=>Math.abs(Date.parse(x.start)-Date.parse(c.start))<20*86400000))return fail(400,'Datumi kataloga se preklapaju.');seen.add(c.id);const nodes=[],ids=new Set();
-for(const n of c.nodes){if(!n||(n.id!=='root'&&!validId(n.id))||ids.has(n.id)||!clean(n.name,80)||!Array.isArray(n.bp)||n.bp.length!==3||!n.bp.every(bp)||!['active','inactive'].includes(n.status)||!(n.parent===null||n.parent==='root'||validId(n.parent)))return fail(400,'Proveri članove mreže.');ids.add(n.id);nodes.push({id:n.id,parent:n.parent,name:n.id==='root'?u.first+' '+u.last:clean(n.name,80),bp:n.bp,status:n.id==='root'?'active':n.status})}
+const end=c&&dateOk(c.start)?(c.end??shift(c.start,19)):null;const duration=end&&dateOk(end)?Math.round((Date.parse(end)-Date.parse(c.start))/86400000)+1:0;const slots=Math.ceil(duration/7);
+if(!c||duration<15||duration>42||!validId(c.id)||seen.has(c.id)||!clean(c.name,80)||!dateOk(c.start)||!Array.isArray(c.goals)||c.goals.length!==slots||!c.goals.every(bp)||!bp(c.target)||!Array.isArray(c.nodes)||c.nodes.length<1||c.nodes.length>250)return fail(400,'Proveri katalog, ciljeve ili mrežu (najviše 250 osoba po katalogu).');
+if(Math.abs(c.goals.reduce((a,b)=>a+b,0)-c.target)>.011)return fail(400,'Zbir nedeljnih ciljeva mora biti jednak cilju kataloga.');if(catalogs.some(x=>x.start<=end&&x.end>=c.start))return fail(400,'Datumi kataloga se preklapaju.');seen.add(c.id);const nodes=[],ids=new Set();
+for(const n of c.nodes){if(!n||(n.id!=='root'&&!validId(n.id))||ids.has(n.id)||!clean(n.name,80)||!Array.isArray(n.bp)||n.bp.length!==slots||!n.bp.every(bp)||!['active','inactive'].includes(n.status)||!(n.parent===null||n.parent==='root'||validId(n.parent)))return fail(400,'Proveri članove mreže.');ids.add(n.id);nodes.push({id:n.id,parent:n.parent,name:n.id==='root'?u.first+' '+u.last:clean(n.name,80),bp:n.bp,status:n.id==='root'?'active':n.status})}
 const map=new Map(nodes.map(n=>[n.id,n]));if(map.get('root')?.parent!==null)return fail(400,'Mreža mora imati jedan vrh.');
 for(const n of nodes){if(n.id==='root')continue;let x=n,visited=new Set();while(x&&x.id!=='root'){if(visited.has(x.id)||!x.parent)return fail(400,'Nije dozvoljena kružna struktura.');visited.add(x.id);x=map.get(x.parent)}if(!x)return fail(400,'Nedostaje nadređeni član.')}
-catalogs.push({id:c.id,name:clean(c.name,80),start:c.start,target:c.target,goals:c.goals,nodes});
+catalogs.push({id:c.id,name:clean(c.name,80),start:c.start,end,target:c.target,goals:c.goals,nodes});
 }
 const contacts=[],contactIds=new Set();for(const c of d.contacts){if(!c||!validId(c.id)||contactIds.has(c.id)||!clean(c.name,80)||!['prospect','customer'].includes(c.kind)||!['new','contacted','followup','interested','closed'].includes(c.stage)||c.next&&!dateOk(c.next))return fail(400,'Proveri evidenciju kontakata.');contactIds.add(c.id);contacts.push({id:c.id,name:clean(c.name,80),kind:c.kind,stage:c.stage,next:c.next||''})}
 const old=await read(K+'network:'+id);if((old?.revision||0)!==b.revision)return fail(409,'Podaci su promenjeni na drugom uređaju. Ponovo učitaj stranicu pre izmene.');
