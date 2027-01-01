@@ -79,6 +79,7 @@ if(life===null)life=await read(K+'life:'+id)||[];
 const summary={date:today,activity:activitySummary(entries),catalog:catalogSummary(network),life:life.filter(g=>!shared||g.currency).map(g=>financeSummary(g,shared)),growth:network?.growth?{target:network.growth.target,cycles:network.growth.cycles,active:network.growth.active}:null,followups:shared?0:(network?.contacts||[]).filter(c=>c.next&&c.next<=today&&c.stage!=='closed').length,hasBusinessGoals:!!profile&&Object.values(profile.goals||{}).some(Boolean)};
 return {...summary,...advice(summary)};
 }
+if(b.action.startsWith('adminMentor'))return await require('../lib/mentor-hierarchy')({b,res,fail,redis,read,user,admin,limit,ip});
 if(b.action.startsWith('admin')){
 if(!await limit('admin:'+ip,30,60)||!await admin(b.password))return fail(401,'Prijava nije uspela.');
 if(b.action==='adminCampaign'){
@@ -100,6 +101,7 @@ const u=await user(b.session);if(!u)return fail(401,'Prijavi se na Moj NGBC.');
 const id=sha(u.uid+':'+u.identity),pk=K+'profile:'+id;
 if(!await limit('member:'+id,120,60))return fail(429,'Pokušaj kasnije.');
 let p=await read(pk);
+if(['teamHome','teamJoin','teamWithdraw','teamDetail'].includes(b.action))return await require('../lib/mentor-hierarchy')({b,res,fail,redis,read,user,admin,limit,ip,id,u});
 if(b.action==='load')return res.json({profile:p||null,campaign:await campaign(),name:u.first+' '+u.last});
 if(b.action==='goals'){
 if(b.consent!==true)return fail(400,'Potrebna je saglasnost za poslovni pregled administratora.');
