@@ -22,7 +22,7 @@ async function admin(password){if(typeof password!=='string'||password.length>25
 
 try{
 const b=typeof req.body==='string'?JSON.parse(req.body):req.body;
-if(!b||typeof b.action!=='string'||JSON.stringify(b).length>180000)return fail(400,'Neispravan zahtev.');
+if(!b||typeof b.action!=='string'||JSON.stringify(b).length>(b.action==='networkSave'?1800000:180000))return fail(400,'Neispravan zahtev.');
 const fields=['contacts','calls','newContacts','talks','booked','meetings','accepted','declined','registrations','orders6000','bp','sales'];
 const periods=['week','month','year','threeYears'];
 const campaign=async()=>await read(K+'campaign')||{name:'Tenerife 2027',target:33,deadline:'2027-01-31',condition:'Kvalifikovani regruti prema pravilima kompanije'};
@@ -81,7 +81,7 @@ catalogs.push({id:c.id,name:clean(c.name,80),start:c.start,target:c.target,goals
 }
 const contacts=[],contactIds=new Set();for(const c of d.contacts){if(!c||!validId(c.id)||contactIds.has(c.id)||!clean(c.name,80)||!['prospect','customer'].includes(c.kind)||!['new','contacted','followup','interested','closed'].includes(c.stage)||c.next&&!dateOk(c.next))return fail(400,'Proveri evidenciju kontakata.');contactIds.add(c.id);contacts.push({id:c.id,name:clean(c.name,80),kind:c.kind,stage:c.stage,next:c.next||''})}
 const old=await read(K+'network:'+id);if((old?.revision||0)!==b.revision)return fail(409,'Podaci su promenjeni na drugom uređaju. Ponovo učitaj stranicu pre izmene.');
-const data={catalogs,contacts,revision:(old?.revision||0)+1};await write(K+'network:'+id,data);return res.json({data});
+let growth=null;if(d.growth){const g=d.growth;if(!clean(g.rank,80)||!bp(g.target)||g.target<=0||!bp(g.base)||!bp(g.avg)||!Number.isInteger(g.cycles)||g.cycles<1||g.cycles>24||!Number.isInteger(g.active)||g.active<1||g.active>250||!Number.isFinite(g.conv)||g.conv<0||g.conv>100)return fail(400,'Proveri plan statusa.');growth={rank:clean(g.rank,80),target:g.target,base:g.base,avg:g.avg,cycles:g.cycles,active:g.active,conv:g.conv};}const data={catalogs,contacts,growth,revision:(old?.revision||0)+1};await write(K+'network:'+id,data);return res.json({data});
 }
 if(!p)return fail(400,'Prvo sačuvaj ciljeve i saglasnost.');
 if(b.action==='day'||b.action==='saveDay'){
