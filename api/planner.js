@@ -23,7 +23,7 @@ async function admin(password){if(typeof password!=='string'||password.length>25
 try{
 const b=typeof req.body==='string'?JSON.parse(req.body):req.body;
 if(!b||typeof b.action!=='string'||JSON.stringify(b).length>(b.action==='networkSave'?1800000:180000))return fail(400,'Neispravan zahtev.');
-const fields=['contacts','calls','newContacts','talks','booked','meetings','accepted','declined','registrations','orders6000','bp','sales'];
+const fields=['contacts','calls','newContacts','newCustomers','talks','booked','meetings','accepted','declined','registrations','orders6000','bp','sales'];
 const periods=['week','month','year','threeYears'];
 const campaign=async()=>await read(K+'campaign')||{name:'Tenerife 2027',target:33,deadline:'2027-01-31',condition:'Kvalifikovani regruti prema pravilima kompanije'};
 const dateOk=x=>typeof x==='string'&&/^20[0-9]{2}-[0-9]{2}-[0-9]{2}$/.test(x)&&!isNaN(Date.parse(x))&&new Date(x).toISOString().slice(0,10)===x;
@@ -145,15 +145,16 @@ for(const c of d.catalogs){
 const end=c&&dateOk(c.start)?(c.end??shift(c.start,19)):null;const duration=end&&dateOk(end)?Math.round((Date.parse(end)-Date.parse(c.start))/86400000)+1:0;const slots=Math.ceil(duration/7);
 if(!c||duration<15||duration>42||!validId(c.id)||seen.has(c.id)||!clean(c.name,80)||!dateOk(c.start)||!Array.isArray(c.goals)||c.goals.length!==slots||!c.goals.every(bp)||!bp(c.target)||!Array.isArray(c.nodes)||c.nodes.length<1||c.nodes.length>250)return fail(400,'Proveri katalog, ciljeve ili mrežu (najviše 250 osoba po katalogu).');
 if(Math.abs(c.goals.reduce((a,b)=>a+b,0)-c.target)>.011)return fail(400,'Zbir nedeljnih ciljeva mora biti jednak cilju kataloga.');if(catalogs.some(x=>x.start<=end&&x.end>=c.start))return fail(400,'Datumi kataloga se preklapaju.');seen.add(c.id);const nodes=[],ids=new Set();
-for(const n of c.nodes){if(!n||(n.id!=='root'&&!validId(n.id))||ids.has(n.id)||!clean(n.name,80)||!Array.isArray(n.bp)||n.bp.length!==slots||!n.bp.every(bp)||!['active','inactive'].includes(n.status)||!(n.parent===null||n.parent==='root'||validId(n.parent)))return fail(400,'Proveri članove mreže.');ids.add(n.id);nodes.push({id:n.id,parent:n.parent,name:n.id==='root'?u.first+' '+u.last:clean(n.name,80),bp:n.bp,status:n.id==='root'?'active':n.status})}
+for(const n of c.nodes){if(!n||(n.id!=='root'&&!validId(n.id))||ids.has(n.id)||!clean(n.name,80)||!Array.isArray(n.bp)||n.bp.length!==slots||!n.bp.every(bp)||!['active','inactive'].includes(n.status)||!(n.parent===null||n.parent==='root'||validId(n.parent)))return fail(400,'Proveri članove mreže.');ids.add(n.id);nodes.push({id:n.id,parent:n.parent,name:n.id==='root'?u.first+' '+u.last:clean(n.name,80),bp:n.bp,rank:clean(n.rank,80),status:n.id==='root'?'active':n.status})}
 const map=new Map(nodes.map(n=>[n.id,n]));if(map.get('root')?.parent!==null)return fail(400,'Mreža mora imati jedan vrh.');
 for(const n of nodes){if(n.id==='root')continue;let x=n,visited=new Set();while(x&&x.id!=='root'){if(visited.has(x.id)||!x.parent)return fail(400,'Nije dozvoljena kružna struktura.');visited.add(x.id);x=map.get(x.parent)}if(!x)return fail(400,'Nedostaje nadređeni član.')}
-catalogs.push({id:c.id,name:clean(c.name,80),start:c.start,end,target:c.target,goals:c.goals,nodes});
+const counts=[c.customerGoal??0,c.recruitGoal??0];if(!counts.every(n=>Number.isInteger(n)&&n>=0&&n<=100000))return fail(400,'Proveri ciljeve za kupce i saradnike.');catalogs.push({id:c.id,name:clean(c.name,80),start:c.start,end,target:c.target,goals:c.goals,nodes,customerGoal:counts[0],recruitGoal:counts[1]});
 }
 const contacts=[],contactIds=new Set();for(const c of d.contacts){if(!c||!validId(c.id)||contactIds.has(c.id)||!clean(c.name,80)||!['prospect','customer'].includes(c.kind)||!['new','contacted','followup','interested','closed'].includes(c.stage)||c.next&&!dateOk(c.next))return fail(400,'Proveri evidenciju kontakata.');contactIds.add(c.id);contacts.push({id:c.id,name:clean(c.name,80),kind:c.kind,stage:c.stage,next:c.next||''})}
 const old=await read(K+'network:'+id);if((old?.revision||0)!==b.revision)return fail(409,'Podaci su promenjeni na drugom uređaju. Ponovo učitaj stranicu pre izmene.');
 let growth=null;if(d.growth){const g=d.growth;if(!clean(g.rank,80)||!bp(g.target)||g.target<=0||!bp(g.base)||!bp(g.avg)||!Number.isInteger(g.cycles)||g.cycles<1||g.cycles>24||!Number.isInteger(g.active)||g.active<1||g.active>250||!Number.isFinite(g.conv)||g.conv<0||g.conv>100)return fail(400,'Proveri plan statusa.');growth={rank:clean(g.rank,80),target:g.target,base:g.base,avg:g.avg,cycles:g.cycles,active:g.active,conv:g.conv};}const data={catalogs,contacts,growth,mentorShare:d.mentorShare===true,revision:(old?.revision||0)+1};await write(K+'network:'+id,data);return res.json({data});
 }
+if(b.action==='catalogActivity'){if(!dateOk(b.start)||!dateOk(b.end)||b.start>b.end||(Date.parse(b.end)-Date.parse(b.start))/dayMs>41)return fail(400,'Proveri datume kataloga.');const dates=await redis('ZRANGEBYSCORE',K+'dates:'+id,Date.parse(b.start),Date.parse(b.end))||[];const rows=dates.length?await redis('MGET',...dates.map(d=>K+'day:'+id+':'+d)):[];const entries=rows.filter(Boolean).map(JSON.parse);return res.json({newCustomers:sum(entries.map(e=>e.newCustomers)),registrations:sum(entries.map(e=>e.registrations))})}
 if(!p)return fail(400,'Prvo sačuvaj ciljeve i saglasnost.');
 if(b.action==='day'||b.action==='saveDay'){
 if(!dateOk(b.date))return fail(400,'Neispravan datum.');
