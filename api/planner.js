@@ -22,11 +22,12 @@ async function admin(password){if(typeof password!=='string'||password.length>25
 
 try{
 const b=typeof req.body==='string'?JSON.parse(req.body):req.body;
-if(!b||JSON.stringify(b).length>180000)return fail(400,'Neispravan zahtev.');
+if(!b||typeof b.action!=='string'||JSON.stringify(b).length>180000)return fail(400,'Neispravan zahtev.');
 const fields=['contacts','calls','newContacts','talks','booked','meetings','accepted','declined','registrations','orders6000','bp','sales'];
 const periods=['week','month','year','threeYears'];
 const campaign=async()=>await read(K+'campaign')||{name:'Tenerife 2027',target:33,deadline:'2027-01-31',condition:'Kvalifikovani regruti prema pravilima kompanije'};
 const dateOk=x=>typeof x==='string'&&/^20[0-9]{2}-[0-9]{2}-[0-9]{2}$/.test(x)&&!isNaN(Date.parse(x))&&new Date(x).toISOString().slice(0,10)===x;
+const mentorGoals=async id=>(await read(K+'life:'+id)||[]).filter(g=>g.mentorShare===true).map(g=>({id:g.id,title:g.title,category:g.category,deadline:g.deadline,steps:g.steps,businessStep:g.businessStep,...(g.mentorBudget===true?{currency:g.currency,cost:g.cost,monthly:g.monthly,share:g.share}: {})}));
 if(b.action.startsWith('admin')){
 if(!await limit('admin:'+ip,30,60)||!await admin(b.password))return fail(401,'Prijava nije uspela.');
 if(b.action==='adminCampaign'){
@@ -36,9 +37,12 @@ await write(K+'campaign',{name:clean(b.name,120),target:b.target,deadline:b.dead
 if(b.action==='adminList'){
 const ids=await redis('ZRANGE',K+'members',0,499)||[];const members=[];
 for(let i=0;i<ids.length;i+=50){const rows=await redis('MGET',...ids.slice(i,i+50).map(id=>K+'profile:'+id));for(const row of rows||[])if(row){const p=JSON.parse(row);members.push(p)}}
+const sharedIds=await redis('ZRANGE',K+'lifeMentorMembers',0,499)||[];
+const known=new Set(members.map(p=>p.id));
+for(let i=0;i<sharedIds.length;i+=40){const batch=sharedIds.slice(i,i+40).filter(id=>!known.has(id));if(!batch.length)continue;const rows=await redis('MGET',...batch.map(id=>K+'life:'+id));const names=await redis('MGET',...batch.map(id=>K+'lifeMentorName:'+id));for(let j=0;j<batch.length;j++){const goals=JSON.parse(rows[j]||'[]');if(goals.some(g=>g.mentorShare===true)&&names[j])members.push({id:batch[j],name:names[j],goals:{}})}}
 return res.json({members,campaign:await campaign()});
 }
-if(b.action==='adminDetail'&&/^[a-f0-9]{64}$/.test(b.id)){const p=await read(K+'profile:'+b.id);if(!p)return fail(404,'Nema naloga.');const dates=await redis('ZRANGE',K+'dates:'+b.id,0,1095)||[];const entries=[];for(let i=0;i<dates.length;i+=50){const rows=await redis('MGET',...dates.slice(i,i+50).map(d=>K+'day:'+b.id+':'+d));entries.push(...rows.filter(Boolean).map(JSON.parse))}return res.json({profile:p,entries});}
+if(b.action==='adminDetail'&&/^[a-f0-9]{64}$/.test(b.id)){let p=await read(K+'profile:'+b.id);const lifeGoals=await mentorGoals(b.id);if(!p){if(!lifeGoals.length)return fail(404,'Nema naloga ili podeljenih ciljeva.');const name=await redis('GET',K+'lifeMentorName:'+b.id);if(!name)return fail(404,'Nema naloga.');p={id:b.id,name,goals:{}}}const dates=await redis('ZRANGE',K+'dates:'+b.id,0,1095)||[];const entries=[];for(let i=0;i<dates.length;i+=50){const rows=await redis('MGET',...dates.slice(i,i+50).map(d=>K+'day:'+b.id+':'+d));entries.push(...rows.filter(Boolean).map(JSON.parse))}return res.json({profile:p,entries,lifeGoals});}
 return fail(400,'Nepoznata akcija.');
 }
 const u=await user(b.session);if(!u)return fail(401,'Prijavi se na Moj NGBC.');
@@ -56,8 +60,11 @@ if(b.action==='lifeSave'){
 if(!Array.isArray(b.goals)||b.goals.length>20)return fail(400,'Najviše 20 ličnih ciljeva.');
 const validAmount=x=>typeof x==='number'&&Number.isFinite(x)&&x>=0&&x<=100000000&&Math.abs(x*100-Math.round(x*100))<0.00001;
 const goals=[];const ids=new Set();
-for(const g of b.goals){if(!g||typeof g.id!=='string'||!/^[a-zA-Z0-9-]{8,80}$/.test(g.id)||ids.has(g.id)||!clean(g.title,120)||!['RSD','EUR'].includes(g.currency)||!validAmount(g.cost)||!validAmount(g.saved)||!validAmount(g.netPerSale)||typeof g.share!=='number'||!Number.isInteger(g.share)||g.share<0||g.share>100||g.deadline&&!dateOk(g.deadline))return fail(400,'Proveri podatke o životnom cilju.');ids.add(g.id);goals.push({id:g.id,title:clean(g.title,120),category:clean(g.category,60),why:clean(g.why,500),deadline:g.deadline||'',currency:g.currency,cost:g.cost,saved:g.saved,netPerSale:g.netPerSale,share:g.share,source:clean(g.source,80),steps:clean(g.steps,1200),businessStep:clean(g.businessStep,200),monthly:validAmount(g.monthly)?g.monthly:0,deposits:Array.isArray(g.deposits)?g.deposits.slice(0,240).filter(d=>d&&dateOk(d.date)&&validAmount(d.amount)&&d.amount>0).map(d=>({date:d.date,amount:d.amount,note:clean(d.note,100)})):[]});}
-await write(K+'life:'+id,goals);return res.json({goals});
+for(const g of b.goals){if(!g||typeof g.id!=='string'||!/^[a-zA-Z0-9-]{8,80}$/.test(g.id)||ids.has(g.id)||!clean(g.title,120)||!['RSD','EUR'].includes(g.currency)||!validAmount(g.cost)||!validAmount(g.saved)||!validAmount(g.netPerSale)||typeof g.share!=='number'||!Number.isInteger(g.share)||g.share<0||g.share>100||g.deadline&&!dateOk(g.deadline))return fail(400,'Proveri podatke o životnom cilju.');ids.add(g.id);goals.push({id:g.id,title:clean(g.title,120),category:clean(g.category,60),why:clean(g.why,500),deadline:g.deadline||'',currency:g.currency,cost:g.cost,saved:g.saved,netPerSale:g.netPerSale,share:g.share,source:clean(g.source,80),steps:clean(g.steps,1200),businessStep:clean(g.businessStep,200),mentorShare:g.mentorShare===true,mentorBudget:g.mentorShare===true&&g.mentorBudget===true,monthly:validAmount(g.monthly)?g.monthly:0,deposits:Array.isArray(g.deposits)?g.deposits.slice(0,240).filter(d=>d&&dateOk(d.date)&&validAmount(d.amount)&&d.amount>0).map(d=>({date:d.date,amount:d.amount,note:clean(d.note,100)})):[]});}
+if(goals.some(g=>g.mentorShare)){await redis('SET',K+'lifeMentorName:'+id,u.first+' '+u.last);await redis('ZADD',K+'lifeMentorMembers',Date.now(),id)}
+await write(K+'life:'+id,goals);
+if(!goals.some(g=>g.mentorShare)){await redis('ZREM',K+'lifeMentorMembers',id);await redis('DEL',K+'lifeMentorName:'+id)}
+return res.json({goals});
 }
 if(!p)return fail(400,'Prvo sačuvaj ciljeve i saglasnost.');
 if(b.action==='day'||b.action==='saveDay'){
